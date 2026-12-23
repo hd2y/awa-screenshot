@@ -187,3 +187,65 @@ Check(combined.Height == 161 && combined.GetPixel(10, 120) == next.GetPixel(10, 
     combined.GetPixel(10, 160) == next.GetPixel(10, 119), "seam and final row");
 Check(Scrolling.Offset(next, source) < 0, "reject reverse scroll");
 if (args.Contains("--releases")) Console.WriteLine("Latest release " + await Releases.Latest("0.0.0-beta.0"));
+
+Check(DesktopSession.StartHidden(false, true, false, false, false), "explicit tray startup");
+Check(!DesktopSession.StartHidden(true, true, true, true, false), "show overrides tray and silent");
+Check(!DesktopSession.StartHidden(false, false, true, false, false), "first interactive launch stays visible");
+Check(DesktopSession.StartHidden(false, false, true, true, false), "configured silent startup");
+Check(!DesktopSession.StartHidden(false, true, true, true, true), "startup error remains visible");
+if (!OperatingSystem.IsWindows())
+{
+    var sandbox = Directory.CreateTempSubdirectory();
+    try
+    {
+        var home = sandbox.FullName;
+        var mac = LoginItem.Location(true, home, null);
+        var linux = LoginItem.Location(false, home, "relative");
+        Check(linux == Path.Combine(home, ".config/autostart/awa-screenshot.desktop") &&
+            LoginItem.Location(false, home, home) == Path.Combine(home, "autostart/awa-screenshot.desktop"), "XDG config resolution");
+        var exe = "/Applications/Test & <1>/AwAScreenshot";
+        var plist = LoginItem.Entry(true, exe);
+        var argsList = System.Xml.Linq.XDocument.Parse(plist).Descendants("array").Single().Elements().Select(n => n.Value);
+        Check(argsList.SequenceEqual([exe, "--tray"]), "LaunchAgent argument escaping");
+        var desktop = LoginItem.Entry(false, "/tmp/My $App%f");
+        Check(desktop.Contains("Exec=\"/tmp/My \\\\$App%%f\" --tray"), "XDG argument escaping");
+        foreach (var path in new[] { mac, linux })
+        {
+            var entry = path == mac ? plist : desktop;
+            LoginItem.Commit(path, true, entry, () => { });
+            Check(File.ReadAllText(path) == entry, "install login entry");
+            try { LoginItem.Commit(path, false, "", () => throw new IOException()); }
+            catch (IOException) { }
+            Check(File.ReadAllText(path) == entry, "restore login entry on settings failure");
+            LoginItem.Commit(path, false, "", () => { });
+            Check(!File.Exists(path), "disable login entry");
+        }
+    }
+    finally { sandbox.Delete(true); }
+}
+
+var work = new Rect(0, 32, 1440, 800);
+var region = new Rect(100, 165, 1240, 600);
+var controls = ScrollStrip.Place(work, region);
+Check(controls is { } strip && strip.Intersect(work) == strip && !strip.Intersects(region.Inflate(24)), "progress controls stay outside captured region");
+Check(ScrollStrip.Place(work, work) == null, "no progress overlay inside fullscreen crop");
+Check(ScrollStrip.Place(work, new Rect(0, 0, 950, 900)) is { X: > 950 }, "progress controls can use side space");
+var window = LongPreview.WindowBounds(work);
+Check(window.Intersect(work) == window && window.Width < work.Width && window.Height < work.Height, "windowed preview within work area");
+var preview = new LongPreview();
+var box = new Rect(0, 0, 960, 720);
+var top = preview.Layout(box, 1840, 12000);
+Check(top.Width == preview.Viewport.Width && top.Top == preview.Viewport.Top && top.Height > box.Height, "long image starts at top fit to width");
+Check(preview.Viewport.Bottom < box.Bottom - 62 && preview.Toggle.Bottom < preview.Viewport.Top, "preview reserves header and fixed toolbar space");
+preview.Scroll(20000);
+var bottom = preview.Layout(box, 1840, 12000);
+Check(bottom.Bottom == preview.Viewport.Bottom && Math.Abs(preview.Thumb.Bottom - preview.Track.Bottom) < .01f, "scroll clamped to final pixel");
+preview.ToggleFit();
+var overview = preview.Layout(box, 1840, 12000);
+Check(overview.Height <= preview.Viewport.Height + .01f && preview.Track.IsEmpty, "overview shows whole image without scroll bar");
+preview.ToggleFit();
+Check(preview.Layout(box, 1840, 12000) == bottom, "return to same editing position");
+preview.Begin(preview.Thumb.Center.Y);
+preview.Drag(0);
+preview.End();
+Check(preview.Offset == 0 && !preview.Dragging, "drag thumb to top");

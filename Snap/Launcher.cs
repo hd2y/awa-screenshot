@@ -9,19 +9,52 @@ public sealed partial class Launcher : Component
 {
     public Func<Bitmap> Capture { get; set; } = null!;
     public Func<Bitmap, Task<bool>>? ClipboardFallback { get; set; }
+    public Func<Task<Bitmap?>>? PasteFallback { get; set; }
     readonly State<string> status = new("拖动框选，双击选区复制");
     readonly State<int> delay = new(0);
     readonly State<bool> registered = new(false);
     GlobalHotKeyRegistration? shortcut;
     bool capturing;
+    Editor? activeEditor;
+    public Action<Window, bool>? PresentPanel { get; set; }
+
+    void ScrollMode(bool collecting)
+    {
+        if (tray?.Menu is not { } menu) return;
+        menu.Items[0].Text = collecting ? "结束滚动并预览" : "开始截图";
+        if (collecting) menu.Items.Insert(1, new NativeMenuItem("取消滚动", () => activeEditor?.EndScroll(true)));
+        else menu.Items.RemoveAt(1);
+        menu.NotifyChanged();
+    }
 
     public Bitmap Logo { get; set; } = null!;
-    public bool ForceShow { get; set; }
-    public bool ForceHide { get; set; }
+    public IReadOnlyList<string> Arguments { get; set; } = [];
     public string VersionName { get; set; } = "";
     Preferences prefs = new();
     TrayIcon? tray;
     bool quitting;
+    bool hasTray;
+    static string TrayHint => OperatingSystem.IsMacOS() ? "轻截图 · 点击打开菜单" : "轻截图 · 左键截图，右键菜单";
+
+    public void Dispatch(IReadOnlyList<string> args)
+    {
+        HostWindow?.Host?.Dispatcher?.Post(() =>
+        {
+            if (HostWindow is not { IsClosed: false }) return;
+            if (args.Contains("--capture")) Start();
+            else if (args.Contains("--paste")) Paste();
+            else if (args.Contains("--settings")) OpenSettings();
+            else if (!args.Contains("--tray") || args.Contains("--show")) Reveal();
+        });
+    }
+
+    void Quit()
+    {
+        // Let the native menu finish dispatching (including the D-Bus reply) before disposal.
+        if (HostWindow is not { } home || quitting) return;
+        quitting = true;
+        home.Host!.Dispatcher!.Post(home.Close);
+    }
 
     public void Reveal()
     {
@@ -48,7 +81,7 @@ public sealed partial class Launcher : Component
             {
                 error = true;
                 status.Value = "快捷键不可用，请在设置中更换";
-                if (OperatingSystem.IsWindows() && prefs.Shortcut == "Alt+A")
+                if (prefs.Shortcut == new Preferences().Shortcut)
                 {
                     var fallback = prefs with { Shortcut = "Ctrl+Shift+F8" };
                     try
@@ -56,48 +89,63 @@ public sealed partial class Launcher : Component
                         shortcut = Register(fallback);
                         registered.Value = true;
                         prefs = fallback;
-                        status.Value = "Alt+A 不可用，已临时使用 Ctrl+Shift+F8";
+                        status.Value = "默认快捷键不可用，已临时使用 Ctrl+Shift+F8";
                     }
                     catch { /* Both gestures unavailable. Keep the tray capture action. */ }
                 }
             }
         }
+        else if (OperatingSystem.IsLinux() && !error)
+            status.Value = "可在桌面快捷键中绑定 awa-screenshot --capture";
         var home = HostWindow!;
         home.Deactivated += _ =>
         {
             recording.Value = false;
             if (settings.Peek()) { CommitField(true); CommitField(false); }
         };
-        if (!OperatingSystem.IsWindows() || !Platform.Tray.IsSupported) return;
-        try
+        if (Platform.Tray.IsSupported)
         {
-            tray = Platform.Tray.Create();
-            tray.Icon = Logo;
-            tray.ToolTip = error ? "轻截图 · " + status.Peek() : "轻截图 · 左键截图，右键菜单";
-            tray.Menu = new NativeMenu { Items =
+            try
             {
-                new NativeMenuItem("开始截图", Start),
-                new NativeMenuItem("贴出剪贴板图片", Paste),
-                NativeMenuItem.Separator(),
-                new NativeMenuItem("主界面", () => { LeaveSettings(); Reveal(); }),
-                new NativeMenuItem("设置", OpenSettings),
-                new NativeMenuItem("退出", () => { quitting = true; home.Close(); })
-            }};
-            tray.ClickBehavior = TrayIconClickBehavior.ClickOpensActionRightClickOpensMenu;
-            tray.Clicked += Start;
-            tray.IsVisible = true;
+                tray = Platform.Tray.Create();
+                tray.Icon = Logo;
+                tray.ToolTip = error ? "轻截图 · " + status.Peek() : TrayHint;
+                tray.Menu = new NativeMenu { Items =
+                {
+                    new NativeMenuItem("开始截图", Start),
+                    new NativeMenuItem("贴出剪贴板图片", Paste),
+                    NativeMenuItem.Separator(),
+                    new NativeMenuItem("主界面", () => { LeaveSettings(); Reveal(); }),
+                    new NativeMenuItem("设置", OpenSettings),
+                    new NativeMenuItem("退出", Quit)
+                }};
+                tray.ClickBehavior = OperatingSystem.IsMacOS() ? TrayIconClickBehavior.ClickOpensMenu
+                    : TrayIconClickBehavior.ClickOpensActionRightClickOpensMenu;
+                tray.Clicked += Start;
+                tray.IsVisible = true;
+                hasTray = DesktopSession.HasTrayHost();
+            }
+            catch { tray?.Dispose(); tray = null; }
         }
-        catch { tray?.Dispose(); tray = null; status.Value = "托盘不可用，保留主窗口"; return; }
+        if (!hasTray && !error) status.Value = "无可用托盘，关闭到后台时将最小化";
+        void Background()
+        {
+            if (hasTray) home.Hide();
+            else home.WindowState = WindowState.Minimized;
+        }
         home.ClosingRequested += e =>
         {
             if (!quitting && prefs.CloseToTray && e.Reason == WindowCloseReason.UserClosing)
             {
                 e.Cancel = true;
-                home.Hide();
+                Background();
             }
         };
-        home.StateChanged += w => { if (w.WindowState == WindowState.Minimized) w.Hide(); };
-        if (!ForceShow && (ForceHide || prefs.Silent)) home.Host!.Dispatcher!.Post(home.Hide);
+        home.StateChanged += w => { if (hasTray && w.WindowState == WindowState.Minimized) w.Hide(); };
+        if (Arguments.Any(a => a is "--settings" or "--capture" or "--paste")) Dispatch(Arguments);
+        else if (DesktopSession.StartHidden(Arguments.Contains("--show"), Arguments.Contains("--tray"),
+            prefs.Silent, OperatingSystem.IsWindows() || Preferences.Configured, error))
+            home.Host!.Dispatcher!.Post(Background);
     }
 
     protected override void OnUnmount()
@@ -113,11 +161,12 @@ public sealed partial class Launcher : Component
         try
         {
             var image = await Platform.Clipboard.GetImageAsync();
+            if (image == null && PasteFallback != null) image = await PasteFallback();
             await ui;
             if (image == null) throw new InvalidOperationException("剪贴板中没有图片");
             if (home.IsClosed) { image.Dispose(); return; }
             Editor.ShowPin(image, null, 1);
-            if (tray != null) home.Hide();
+            if (hasTray) home.Hide();
         }
         catch (Exception ex) { await ui; status.Value = ex.Message; Reveal(); }
     }
@@ -126,10 +175,12 @@ public sealed partial class Launcher : Component
     {
         if (recording.Peek()) { recording.Value = false; feedback.Value = "快捷键未更改"; return; }
         var home = HostWindow;
-        if (capturing || home == null) return;
+        if (capturing) { activeEditor?.EndScroll(); return; }
+        if (home == null) return;
         var ui = new UIThread(home.Host!.Dispatcher!);
         capturing = true;
-        bool restore = tray == null;
+        bool minimized = home.WindowState == WindowState.Minimized;
+        bool restore = !hasTray;
         try
         {
             home.Hide();
@@ -145,23 +196,38 @@ public sealed partial class Launcher : Component
                 Decorations = WindowDecorations.None,
                 Position = bounds.TopLeft,
                 Size = bounds.Size,
-                State = WindowState.FullScreen,
+                State = OperatingSystem.IsMacOS() ? WindowState.Normal : WindowState.FullScreen,
+                CanActivate = !OperatingSystem.IsMacOS(),
+                Resizable = false,
                 Topmost = true,
                 ShowInTaskbar = false
             })
             {
-                Content = new Editor { Config = prefs, Capture = Capture, ClipboardFallback = ClipboardFallback, Doc = new Document(image), Finished = message => status.Value = message }
+                Content = activeEditor = new Editor
+                {
+                    Config = prefs, Capture = Capture, ClipboardFallback = ClipboardFallback,
+                    Doc = new Document(image), Finished = message => status.Value = message,
+                    PresentPanel = PresentPanel, ScrollMode = ScrollMode,
+                    StopGesture = registered.Peek() ? prefs.Shortcut : null
+                }
             };
             overlay.Closed += _ => done.TrySetResult();
             overlay.Show();
+            if (PresentPanel != null) PresentPanel(overlay, true);
+            else overlay.Activate();
             await done.Task;
         }
-        catch (Exception ex) { await ui; restore = true; status.Value = "截图失败：" + ex.Message; }
+        catch (Exception ex) { await ui; restore = true; minimized = false; status.Value = "截图失败：" + ex.Message; }
         finally
         {
             await ui;
+            activeEditor = null;
             capturing = false;
-            if (!home.IsClosed && restore) home.BringToFront();
+            if (!home.IsClosed && restore)
+            {
+                if (minimized) { home.Show(); home.WindowState = WindowState.Minimized; }
+                else home.BringToFront();
+            }
         }
     }
 

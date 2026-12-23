@@ -80,6 +80,7 @@ public sealed partial class Launcher
     {
         int version = revision.Value;
         bool active = recording.Value;
+        var closeLabel = !hasTray ? "关闭时最小化" : OperatingSystem.IsMacOS() ? "关闭到菜单栏" : "关闭到托盘";
         return new Div { Class = "config", Children =
         [
             new Text("设置") { Style = "font-size:22px; font-weight:700; color:#182a26;" },
@@ -91,20 +92,21 @@ public sealed partial class Launcher
                 OnClick = _ => { feedback.Value = ""; recording.Value = !recording.Peek(); recorder.Current?.Focus(); },
                 OnKeyDown = RecordKey, OnBlur = _ => recording.Value = false
             },
-            Row(Small("微信  Alt+A", () => Apply(prefs with { Shortcut = "Alt+A" }, checkKey: true)),
+            Row(OperatingSystem.IsMacOS() ? Small("⌃⌘A  默认", () => Apply(prefs with { Shortcut = "Ctrl+Cmd+A" }, checkKey: true))
+                : Small("微信  Alt+A", () => Apply(prefs with { Shortcut = "Alt+A" }, checkKey: true)),
                 Small("QQ  Ctrl+Alt+A", () => Apply(prefs with { Shortcut = "Ctrl+Alt+A" }, checkKey: true)),
                 Small("Snipaste  F1", () => Apply(prefs with { Shortcut = "F1" }, checkKey: true))),
-            Row(Caption("快速保存目录   ·   Ctrl+Shift+S"), Small("浏览…", Browse)),
+            Row(Caption(OperatingSystem.IsMacOS() ? "快速保存目录   ·   Cmd+Shift+S" : "快速保存目录   ·   Ctrl+Shift+S"), Small("浏览…", Browse)),
             Field(true, version),
             Caption("PNG 文件名   ·   {date} 日期   {time} 时间   {ms} 毫秒"),
             Field(false, version),
-            OperatingSystem.IsWindows() ? Row(
+            Row(
                 Small(startup ? "登录启动 ✓" : "登录启动 关", () => Apply(prefs, !startup)),
                 Small(prefs.Silent ? "静默启动 ✓" : "静默启动 关", () => Apply(prefs with { Silent = !prefs.Silent })),
-                Small(prefs.CloseToTray ? "关闭到托盘" : "关闭时退出", () => Apply(prefs with { CloseToTray = !prefs.CloseToTray }))) : new Div(),
+                Small(prefs.CloseToTray ? closeLabel : "关闭时退出", () => Apply(prefs with { CloseToTray = !prefs.CloseToTray }))),
             new Text(feedback.Value.Length == 0 ? "更改自动生效，文本在回车或移开焦点后应用" : feedback.Value)
                 { Style = "font-size:13px; height:42px; color:#976136;" },
-            Row(Small("恢复默认", () => Apply(new(), false, true)), Small("返回", LeaveSettings))
+            Row(Small("恢复默认", () => Apply(new(), false, true)), Small("返回", LeaveSettings), Small("退出程序", Quit))
         ] };
     }
 
@@ -168,7 +170,7 @@ public sealed partial class Launcher
         startup = login ?? startup;
         feedback.Value = "已应用";
         status.Value = registered.Peek() ? "拖动框选，双击选区复制" : "快捷键不可用，请在设置中更换";
-        if (tray != null && registered.Peek()) tray.ToolTip = "轻截图 · 左键截图，右键菜单";
+        if (tray != null && registered.Peek()) tray.ToolTip = TrayHint;
         revision.Value++;
         return true;
     }

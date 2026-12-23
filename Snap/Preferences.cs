@@ -17,6 +17,7 @@ public sealed record Preferences
     const string App = "AwAScreenshot";
     static string FileName => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), App, "settings.txt");
 
+    internal static bool Configured => File.Exists(FileName);
     public static Preferences Read() => ReadFrom(FileName);
     internal static Preferences ReadFrom(string path)
     {
@@ -31,7 +32,7 @@ public sealed record Preferences
     {
         get
         {
-            if (!OperatingSystem.IsWindows()) return false;
+            if (!OperatingSystem.IsWindows()) return File.Exists(LoginItem.FileName);
             using var key = Registry.CurrentUser.OpenSubKey(Run);
             return key?.GetValue(App) is string { Length: > 0 };
         }
@@ -62,6 +63,11 @@ public sealed record Preferences
                     else key.SetValue(App, old, kind);
                     throw;
                 }
+            }
+            else if (!OperatingSystem.IsWindows() && startup.HasValue && startup != StartsOnLogin)
+            {
+                var entry = startup.Value ? LoginItem.Entry(OperatingSystem.IsMacOS(), Environment.ProcessPath!) : "";
+                LoginItem.Commit(LoginItem.FileName, startup.Value, entry, () => File.Move(temp, path, true));
             }
             else File.Move(temp, path, true);
         }

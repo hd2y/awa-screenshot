@@ -9,7 +9,7 @@ public sealed partial class Editor
     void Pin()
     {
         if (HostWindow is not { } host) return;
-        try { ShowPin(Doc.Export(), host.Position + frame.TopLeft + Doc.Selection.TopLeft * scale, scale); }
+        try { ShowPin(Doc.Export(), longImage == null ? host.Position + frame.TopLeft + Doc.Selection.TopLeft * scale : null, scale); }
         catch (Exception ex) { warning = "无法贴图：" + ex.Message; Refresh(); return; }
         Finished("已贴到桌面 · 拖动移动，右键关闭");
         host.Close();

@@ -11,7 +11,10 @@ public sealed partial class Editor
     static readonly Color[] Palette = [Color.Parse("#fa5151"), Color.Parse("#ffbc19"), Color.Parse("#2688ff"), Color.Parse("#07c160")];
     static readonly int[] Order = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 16, 17, 18, 11, 20, 19, 13, 21, 12, 14, 15];
     static readonly int[] MaskOrder = [0, 1, 2, 3, 4, 5, 6, 22, 22, 23, 23, 24, 24, 17, 18, 11, 20, 19, 13, 21, 12, 14, 15];
-    int[] Slots => Doc.MaskActive ? MaskOrder : Order;
+    static readonly int[] PreviewOrder = Order.Where(i => i != 19).ToArray();
+    static readonly int[] PreviewMaskOrder = MaskOrder.Where(i => i != 19).ToArray();
+    int[] Slots => longImage == null ? (Doc.MaskActive ? MaskOrder : Order)
+        : (Doc.MaskActive ? PreviewMaskOrder : PreviewOrder);
     Rect bar;
     float cell;
     int Hit(Point p) => bar.Contains(p) && cell > 0 ? Slots[Math.Min(Slots.Length - 1, (int)((p.X - bar.X) / cell))] : -1;
@@ -44,9 +47,11 @@ public sealed partial class Editor
         var slots = Slots;
         cell = Math.Min(36, (box.Width - 12) / slots.Length);
         float width = cell * slots.Length;
-        float x = Math.Clamp(selection.Right - width, 6, box.Width - width - 5);
+        float x = Math.Clamp(selection.Right - width, 6, Math.Max(6, box.Width - width - 5));
         float y = selection.Bottom + 56 < box.Bottom ? selection.Bottom + 9 :
                   selection.Top > 60 ? selection.Top - 53 : box.Bottom - 53;
+        if (longImage != null) { x = box.Center.X - width / 2; y = box.Bottom - 62; }
+        else if (OperatingSystem.IsMacOS()) y = Math.Clamp(y, 42, Math.Max(42, box.Bottom - 78));
         bar = new Rect(x, y, width, 44);
         dc.FillRoundRect(new RoundRect(bar.Offset(0, 2).Inflate(2), 10), Color.Black.WithAlpha(.16f));
         dc.FillRoundRect(new RoundRect(bar, 8), Color.White);

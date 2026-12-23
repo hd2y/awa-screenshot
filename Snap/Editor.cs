@@ -51,13 +51,20 @@ public sealed partial class Editor : Component
             OnPointerMove = Move,
             OnWheel = e =>
             {
-                if (busy || Doc.Dragging || typing.Peek() || e.DeltaY == 0 ||
-                    (Doc.Tool == Tool.Move && Doc.Highlight == null)) return;
+                if (busy || Doc.Dragging || typing.Peek() || e.DeltaY == 0 || preview.Dragging) return;
+                if (longImage != null && !e.Modifiers.HasFlag(KeyModifiers.Alt))
+                {
+                    if (!preview.Overview) preview.Scroll(e.DeltaY);
+                    e.PreventDefault();
+                    Refresh();
+                    return;
+                }
+                if (Doc.Tool == Tool.Move && Doc.Highlight == null) return;
                 Doc.Style(Doc.Ink, Doc.Thickness + (e.DeltaY > 0 ? 1 : -1));
                 Refresh();
             },
             OnPointerUp = Up,
-            OnPointerCancel = _ => { Doc.CancelDrag(); Refresh(); },
+            OnPointerCancel = _ => { preview.End(); Doc.CancelDrag(); Refresh(); },
             OnKeyDown = HandleKey
         });
         if (editing)
@@ -106,6 +113,18 @@ public sealed partial class Editor : Component
         if (e.Button != PointerButtons.Left) return;
         if (pickerOpen) { Pick(cursor); return; }
         if (bar.Contains(cursor)) { Activate(Hit(cursor)); return; }
+        if (longImage != null)
+        {
+            if (preview.Toggle.Contains(cursor)) { preview.ToggleFit(); Refresh(); return; }
+            if (preview.Track.Contains(cursor))
+            {
+                preview.Begin(cursor.Y);
+                e.CurrentTarget?.SetPointerCapture(e.PointerId);
+                Refresh();
+                return;
+            }
+            if (!preview.Viewport.Inflate(5).Contains(cursor)) return;
+        }
         if (!frame.Inflate(5).Contains(cursor)) return;
         var point = Pixel(cursor);
         bool forceDraw = e.Modifiers.HasFlag(KeyModifiers.Alt);
@@ -138,13 +157,21 @@ public sealed partial class Editor : Component
         if (busy) return;
         int old = Hit(cursor);
         cursor = e.Position;
-        if (Doc.Dragging) Doc.Update(Pixel(cursor));
+        if (preview.Dragging) preview.Drag(cursor.Y);
+        else if (Doc.Dragging) Doc.Update(Pixel(cursor));
         else if (!Doc.Selection.IsEmpty && old == Hit(cursor)) return;
         Refresh();
     }
 
     void Up(PointerEvent e)
     {
+        if (preview.Dragging)
+        {
+            preview.End();
+            e.CurrentTarget?.ReleasePointerCapture(e.PointerId);
+            Refresh();
+            return;
+        }
         if (!Doc.Dragging || e.Button != PointerButtons.Left) return;
         e.CurrentTarget?.ReleasePointerCapture(e.PointerId);
         Doc.End(Pixel(e.Position));
@@ -155,13 +182,19 @@ public sealed partial class Editor : Component
     {
         if (pickerOpen) { pickerOpen = false; Refresh(); return; }
         if (Doc.Highlight != null) { Doc.Deselect(); Refresh(); return; }
+        if (longImage != null) { Doc.SelectAll(); Refresh(); return; }
         if (Doc.Selection.IsEmpty) HostWindow?.Close();
         else { Doc.Reset(); Refresh(); }
     }
 
     void HandleKey(KeyEvent e)
     {
-        if (busy) return;
+        if (busy)
+        {
+            if (e.PhysicalKey == PhysicalKey.Escape) EndScroll(true);
+            return;
+        }
+        if (preview.Dragging) return;
         if (pickerOpen && e.PhysicalKey == PhysicalKey.Escape) { pickerOpen = false; Refresh(); return; }
         if (e.PhysicalKey == PhysicalKey.Escape)
         {
@@ -172,6 +205,22 @@ public sealed partial class Editor : Component
             return;
         }
         if (Doc.Dragging) return;
+        if (longImage != null && e.PhysicalKey is PhysicalKey.Space or PhysicalKey.PageUp or PhysicalKey.PageDown or PhysicalKey.Home or PhysicalKey.End)
+        {
+            if (e.PhysicalKey == PhysicalKey.Space) preview.ToggleFit();
+            else
+            {
+                if (preview.Overview) preview.ToggleFit();
+                preview.Scroll(e.PhysicalKey switch
+                {
+                    PhysicalKey.Home => float.MinValue, PhysicalKey.End => float.MaxValue,
+                    PhysicalKey.PageUp => -preview.Viewport.Height * .85f, _ => preview.Viewport.Height * .85f
+                });
+            }
+            e.PreventDefault();
+            Refresh();
+            return;
+        }
         if (Doc.Highlight != null && e.PhysicalKey is PhysicalKey.ArrowLeft or PhysicalKey.ArrowRight or PhysicalKey.ArrowUp or PhysicalKey.ArrowDown)
         {
             int d = e.Modifiers.HasFlag(KeyModifiers.Shift) ? 10 : 1;
@@ -252,7 +301,7 @@ public sealed partial class Editor : Component
         {
             await ui;
             busy = false;
-            if (!window.IsClosed) { window.Topmost = true; canvas.Current?.Focus(); Refresh(); }
+            if (!window.IsClosed) { window.Topmost = true; PresentPanel?.Invoke(window, true); canvas.Current?.Focus(); Refresh(); }
         }
     }
 
@@ -270,6 +319,15 @@ public sealed partial class Editor : Component
         if (scale <= 0) return;
         var origin = box.Center - new Point(src.Width, src.Height) * (scale / 2);
         frame = new(origin.X, origin.Y, src.Width * scale, src.Height * scale);
+        if (longImage != null)
+        {
+            frame = preview.Layout(box, src.Width, src.Height);
+            scale = frame.Width / src.Width;
+            origin = frame.TopLeft;
+            dc.FillRect(box, Color.Parse("#1d2928"));
+            dc.Save();
+            dc.ClipRect(preview.Viewport.Inflate(5));
+        }
         dc.Save();
         dc.Translate(origin.X, origin.Y);
         dc.Transform(Matrix3x2.CreateScale(scale));
@@ -292,6 +350,14 @@ public sealed partial class Editor : Component
         var r = Doc.Selection;
         if (r.IsEmpty)
         {
+            if (longImage != null)
+            {
+                dc.FillRect(preview.Viewport, Shade);
+                dc.Restore();
+                PreviewChrome(ctx);
+                Toolbar(ctx, frame);
+                return;
+            }
             dc.FillRect(box, Shade);
             Label(ctx, OperatingSystem.IsMacOS() ? "拖动框选   ·   ⌘ + A 全屏   ·   Esc 退出" :
                 "拖动框选   ·   Ctrl + A 全屏   ·   Esc 退出", box.Center.X, box.Top + 34);
@@ -299,20 +365,27 @@ public sealed partial class Editor : Component
             return;
         }
         var view = new Rect(origin.X + r.X * scale, origin.Y + r.Y * scale, r.Width * scale, r.Height * scale);
-        dc.FillRect(Rect.FromLTRB(box.X, box.Y, box.Right, view.Y), Shade);
-        dc.FillRect(Rect.FromLTRB(box.X, view.Bottom, box.Right, box.Bottom), Shade);
-        dc.FillRect(Rect.FromLTRB(box.X, view.Y, view.X, view.Bottom), Shade);
-        dc.FillRect(Rect.FromLTRB(view.Right, view.Y, box.Right, view.Bottom), Shade);
+        var mask = longImage == null ? box : preview.Viewport;
+        var visible = mask.Intersect(view);
+        if (visible.IsEmpty) dc.FillRect(mask, Shade);
+        else
+        {
+            dc.FillRect(Rect.FromLTRB(mask.X, mask.Y, mask.Right, visible.Y), Shade);
+            dc.FillRect(Rect.FromLTRB(mask.X, visible.Bottom, mask.Right, mask.Bottom), Shade);
+            dc.FillRect(Rect.FromLTRB(mask.X, visible.Y, visible.X, visible.Bottom), Shade);
+            dc.FillRect(Rect.FromLTRB(visible.Right, visible.Y, mask.Right, visible.Bottom), Shade);
+        }
         dc.StrokeRect(view, Green, new Stroke(2));
         foreach (var h in Document.Handles(view))
         {
             dc.FillCircle(h, 4.5f, Color.White);
             dc.FillCircle(h, 3.5f, Green);
         }
-        Label(ctx, $"{r.Width} × {r.Height}", view.Left + 49, view.Y > 36 ? view.Y - 19 : view.Y + 20);
-        if (!Doc.Dragging) Toolbar(ctx, view);
-        if (typing.Peek()) Label(ctx, "Enter 确认   ·   Esc 取消", box.Center.X, 20);
-        if (warning.Length != 0) Label(ctx, warning, box.Center.X, box.Center.Y);
+        if (longImage != null) { dc.Restore(); PreviewChrome(ctx); }
+        else Label(ctx, $"{r.Width} × {r.Height}", view.Left + 49, view.Y > 36 ? view.Y - 19 : view.Y + 20);
+        if (longImage != null || !Doc.Dragging) Toolbar(ctx, view);
+        if (longImage == null && typing.Peek()) Label(ctx, "Enter 确认   ·   Esc 取消", box.Center.X, 20);
+        if (longImage == null && warning.Length != 0) Label(ctx, warning, box.Center.X, box.Center.Y);
     }
 
     static void Label(DrawingSurfacePaintContext ctx, string text, float x, float y)

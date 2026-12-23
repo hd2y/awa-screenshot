@@ -4,7 +4,7 @@
 
 ## 下载与安装
 
-从 [GitHub Releases](https://github.com/hd2y/awa-screenshot/releases) 下载对应系统和 CPU 架构的包。Windows 和 macOS 包未使用开发者证书签名，macOS 也未公证。系统可能显示安全提示，请确认来源后再安装。
+从 [GitHub Releases](https://github.com/hd2y/awa-screenshot/releases) 下载对应系统和 CPU 架构的包。Windows 包未签名。自 v1.1.0 起，macOS 发布包使用固定自签名证书，未经 Apple Developer ID 签名和公证。首次从旧版切换可能需重新授权录屏。系统可能显示安全提示，请确认来源后再安装。
 
 | 系统 | x64 | ARM64 |
 | --- | --- | --- |
@@ -13,6 +13,14 @@
 | Linux | `.tar.xz` 或 `.deb` | `.tar.xz` 或 `.deb` |
 
 Windows 便携版解压后运行 `AwAScreenshot.exe`；macOS 打开 DMG，将应用拖至「应用程序」；Linux 解压后运行 `./AwAScreenshot`，或用 `sudo apt install ./AwAScreenshot-v版本-linux-架构.deb` 安装后运行 `awa-screenshot`。每次发布附带 `SHA256SUMS.txt`，可使用 `Get-FileHash`、`shasum -a 256` 或 `sha256sum` 核对文件。
+
+### 后台运行、登录启动和托盘
+
+在「设置」中切换登录启动、静默启动和关闭行为。登录启动默认关闭，只影响当前用户；开启后下次图形登录以 `--tray` 启动，不会在手动退出后自动重启。静默启动控制不带参数的普通启动。macOS / Linux 没有设置文件时先显示主窗口。需要彻底退出时使用菜单或设置页的「退出程序」。
+
+- **macOS**：点击菜单栏图标可截图、贴出剪贴板图片、显示主界面、打开设置或退出。关闭窗口默认保留后台快捷键；点击 Dock 图标可重新打开。登录项为 `~/Library/LaunchAgents/com.github.hd2y.awa-screenshot.plist`，系统设置需允许后台项目。请先安装到「应用程序」，不要从 DMG 开启登录启动。
+- **Linux**：支持 StatusNotifierItem / DBusMenu 的桌面可使用托盘。GNOME 可能需要 AppIndicator 扩展。用 `dbus-send`（Debian 的 `dbus-bin`）检测托盘宿主；未检测到时关闭默认最小化，避免无法找回。登录项为 `$XDG_CONFIG_HOME/autostart/awa-screenshot.desktop`（默认 `~/.config/autostart`）。移动可执行文件后请关闭再开启登录启动。
+- **命令行**：`--show` 显示窗口，`--tray` 后台启动，`--capture` 开始截图，`--paste` 贴出剪贴板图片，`--settings` 打开设置。已有实例时将操作交给该实例。Wayland 不支持全局快捷键时可在桌面自定义快捷键中绑定 `awa-screenshot --capture`（便携版改用绝对路径）。DEB 安装后也可使用应用启动器右键菜单。
 
 ### Windows 托盘与设置
 
@@ -29,7 +37,8 @@ Windows 便携版解压后运行 `AwAScreenshot.exe`；macOS 打开 DMG，将应
 3. 使用矩形、椭圆、箭头、画笔、马赛克或文字工具。文字工具先点击选区中的插入位置，再输入文字，Enter 确认，Esc 放弃输入。选中马赛克后可以切换「像素化」「模糊」「黑色遮挡」。前两种效果仅适合视觉弱化。遮盖敏感信息时请使用黑色遮挡，并检查导出的图片。
 4. 绿色对勾复制图片，软盘图标快速保存，下载图标另存 PNG，图钉生成无边框贴图。贴图左键拖动、滚轮缩放、右键关闭。也可直接从主窗口或托盘贴出剪贴板图片。
 5. 使用调色盘选择自定义颜色，减号和加号改变笔宽或字号。使用任何工具时，点击已有线条、文字或遮挡区域即可选中并拖动。按住 Alt 可在已有标注上绘制。滚轮调节笔宽、字号或马赛克强度，方向键微调位置，Shift 加方向键每次移动 10 个像素，Delete 删除。矩形、椭圆、箭头和马赛克可拖动两个端点改变形状。双击已输入的文字可重新编辑。
-6. Windows 滚动截图请在主屏框选可滚动内容，避开固定栏、视频、悬浮按钮和滚动条。在添加标注之前点击工具栏里的向下滚动图标。程序会把指针移到选区中心，自动向下滚动，移动鼠标可停止。遇到重复图案、动态内容或无法确认重叠时会停止。上限为 40 次滚动、16000 像素高度或 2400 万像素。回到编辑器后可检查、标注和导出长图。
+6. 滚动截图请在主屏框选可滚动内容，避开固定栏、视频、悬浮按钮和滚动条。在添加标注之前点击工具栏里的向下滚动图标。Windows 会把指针移到选区中心，自动向下滚动，移动鼠标可停止。macOS / Linux 无需模拟输入：倒计时中按 Esc 取消。等编辑器隐藏后，在选区内手动缓慢向下滚动，首次等待最多 8 秒，拼接后停留约 3 秒完成。也可再次按截图快捷键或用托盘菜单提前结束。macOS 在选区外有足够空间时会显示进度条和「完成」「取消」按钮。期间请勿切换窗口；需要允许连续抓屏。遇到重复图案、动态内容或无法确认重叠时会停止。上限为 40 次滚动、16000 像素高度或 2400 万像素。
+7. 长图预览与标注：macOS 使用居中窗口。底部工具栏固定，滚轮、触控板、右侧滚动条或 Page Up / Page Down 翻阅，Home / End 跳到首尾。点击右上角按钮或按空格切换全图和适宽视图。Alt / Option + 滚轮调整笔宽。切换视图不改变导出像素，按 Enter 复制。
 
 文件名模板支持 `{date}`（年月日）、`{time}`（时分秒）和 `{ms}`（毫秒）。扩展名自动补齐。快速保存遇到同名文件会追加编号。
 
@@ -45,9 +54,9 @@ Windows 便携版解压后运行 `AwAScreenshot.exe`；macOS 打开 DMG，将应
 ## 运行环境
 
 - **Windows**：使用 Win32 GDI 读取主显示器，无需额外抓屏工具。
-- **macOS**：调用系统 `/usr/sbin/screencapture` 抓取主显示器。首次运行需在「系统设置 → 隐私与安全性 → 屏幕与系统录音」中允许启动程序或终端录屏，修改后重新启动。未授权时系统可能只返回壁纸。
+- **macOS**：调用系统 `/usr/sbin/screencapture` 抓取主显示器。截图面板直接覆盖当前桌面空间（含全屏 Safari），不另外创建全屏桌面。首次运行需在「系统设置 → 隐私与安全性 → 屏幕与系统录音」中允许启动程序或终端录屏，修改后重新启动。未授权时系统可能只返回壁纸。
 - **Linux X11**：安装 `gnome-screenshot`、KDE `spectacle` 或提供 `import` 的 ImageMagick 之一。推荐 Ubuntu/Debian：`sudo apt install imagemagick fonts-noto-cjk zenity`。X11 剪贴板依赖持有者进程，粘贴之前请保持应用运行。
-- **Linux Wayland**：按桌面环境选择 `grim`（支持 screencopy 的合成器）、`gnome-screenshot` 或 `spectacle`，并安装 `wl-clipboard` 作为图片复制后备。需允许合成器抓屏。全局快捷键、窗口定位与置顶由合成器决定，部分环境不支持。无可用文件选择器时可用快速保存。
+- **Linux Wayland**：按桌面环境选择 `grim`（支持 screencopy 的合成器）、`gnome-screenshot` 或 `spectacle`，并安装 `wl-clipboard` 作为图片复制和贴图后备。需允许合成器抓屏。全局快捷键、窗口定位与置顶由合成器决定，部分环境不支持。无可用文件选择器时可用快速保存。
 
 Linux 捕获范围由所用工具决定；多显示器合成画面会等比缩放到一个编辑窗口，并非跨屏覆盖。macOS 和 Linux 的临时抓屏 PNG 读取后自动删除。应用不上传截图。Linux 和 macOS 的更新检查使用系统 `/usr/bin/curl`，Linux 如缺少该命令，请安装 `curl`。
 
@@ -88,6 +97,8 @@ New-Item -ItemType Directory -Force artifacts/packages
 ### 自动发版
 
 [Desktop NativeAOT](.github/workflows/desktop.yml) 在 `main` 推送、PR、手动触发和 `v*` 标签推送时运行。各系统分别执行回归检查、NativeAOT 编译和打包，每个安装包和便携包独立上传，保留 14 天。直接点击对应文件即可下载。macOS 的两个架构都在 Intel 构建机上编译并检查架构。构建通过不等同于图形桌面、权限和快捷键实机验证。
+
+macOS 签名：推送 `main` 或 `v*` 标签时，从 GitHub Actions Secrets `MACOS_P12_BASE64`（加密 PKCS#12 的 Base64）和 `MACOS_P12_PASSWORD` 导入临时钥匙串。`packaging/sign-macos.sh` 固定证书指纹和应用标识，签名失败则停止发布。请离线备份原证书和私钥，不要随版本重新生成或提交到仓库。更换证书可能需要重新授权。PR、手动工作流和默认本地打包采用 ad-hoc，不能保证升级后沿用授权。
 
 维护者发布新版本时，先修改 `Snap.Desktop/Snap.Desktop.csproj` 的 `Version`（格式 `X.Y.Z`；预发布版本使用 `X.Y.Z-beta.N`）并提交到 `main`，确认 CI 成功后，在对应提交上创建并推送同名版本标签（如正式版 `v1.0.0` 或预发布版 `v1.0.0-beta.1`）。只有通过版本校验的标签推送会在六个构建任务和下载内容校验全部通过后使用 `GITHUB_TOKEN` 创建 Release（带连字符的版本自动标记为 Pre-release），附上十个包、SHA-256 清单和自动生成的更新记录。无需在仓库中添加个人令牌。
 

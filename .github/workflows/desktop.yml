@@ -54,7 +54,14 @@ jobs:
       - name: Publish NativeAOT
         run: dotnet publish Snap.Desktop -c Release -r ${{ matrix.rid }} -o artifacts/publish
       - name: Package Linux or macOS
-        if: runner.os != 'Windows'
+        if: runner.os == 'Linux' || (runner.os == 'macOS' && github.event_name != 'push')
+        run: bash packaging/unix.sh "$RID" "$VERSION"
+      - name: Sign and package macOS (main and release tags only)
+        if: runner.os == 'macOS' && github.event_name == 'push'
+        env:
+          MACOS_SIGNING: release
+          MACOS_P12_BASE64: ${{ secrets.MACOS_P12_BASE64 }}
+          MACOS_P12_PASSWORD: ${{ secrets.MACOS_P12_PASSWORD }}
         run: bash packaging/unix.sh "$RID" "$VERSION"
       - name: Package portable Windows app
         if: runner.os == 'Windows'
@@ -163,9 +170,9 @@ jobs:
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then release_flags+=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             "${release_flags[@]}" --title "轻截图 · AwAScreenshot $GITHUB_REF_NAME" --generate-notes \
-            --notes '支持截图标注、贴图、快捷键录制和即时设置。Windows 另支持托盘驻留、登录启动和滚动截图。
+            --notes '支持截图标注、贴图、快捷键录制和即时设置。macOS / Linux 新增后台驻留、登录启动和手动滚动截图，改善 macOS 全屏窗口覆盖与长图预览。
 
           Windows 请下载对应架构的 setup.exe 或便携 ZIP。旧版 Inno Setup 用户请先退出并卸载旧版，设置和截图会保留。macOS 请下载对应架构的 DMG。Linux 请按 README 安装抓屏依赖。
 
-          Windows 和 macOS 构建未使用开发者证书签名，macOS 未公证。安装前请核对 SHA256SUMS.txt。' \
+          Windows 未签名。macOS 使用固定自签名证书，非 Apple Developer ID，未公证。从旧版升级可能需要重新授权录屏。安装前请核对 SHA256SUMS.txt。' \
             "${files[@]}" SHA256SUMS.txt
