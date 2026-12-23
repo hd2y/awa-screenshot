@@ -1,0 +1,11 @@
+bin/
+obj/
+.vs/
+.DS_Store
+artifacts/
+.env
+.env.*
+*.user
+*.pfx
+*.p12
+*.pem

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>AwAScreenshot</AssemblyName>
+    <Product>轻截图 · AwAScreenshot</Product>
+    <Authors>hd2y</Authors>
+    <Version>1.0.0</Version>
+    <PublishAot>true</PublishAot>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Snap/Snap.csproj" />
+    <PackageReference Include="AwAUI.Desktop.App" Version="$(AwVersion)" />
+    <PackageReference Include="AwAUI.DevTools" Version="$(AwVersion)" Condition="'$(Configuration)' == 'Debug'" />
+  </ItemGroup>
+</Project>
