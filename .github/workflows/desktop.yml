@@ -25,7 +25,6 @@ jobs:
         include:
           - { os: windows-2025, rid: win-x64 }
           - { os: windows-11-arm, rid: win-arm64 }
-          - { os: macos-14, rid: osx-arm64 }
           - { os: macos-26-intel, rid: osx-x64 }
           - { os: ubuntu-24.04, rid: linux-x64 }
           - { os: ubuntu-24.04-arm, rid: linux-arm64 }
@@ -95,12 +94,12 @@ jobs:
         run: |
           prefix="AwAScreenshot-$GITHUB_REF_NAME"
           files=("$prefix"-win-{x64,arm64}.zip "$prefix"-win-x64-setup.exe
-                 "$prefix"-osx-{x64,arm64}.dmg "$prefix"-linux-{x64,arm64}.{tar.gz,deb})
+                 "$prefix"-osx-x64.dmg "$prefix"-linux-{x64,arm64}.{tar.gz,deb})
           for file in "${files[@]}"; do test -s "$file"; done
           sha256sum "${files[@]}" > SHA256SUMS.txt
           release_flags=()
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then release_flags+=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             "${release_flags[@]}" --title "轻截图 · AwAScreenshot $GITHUB_REF_NAME" --generate-notes \
-            --notes 'Windows 和 macOS 构建未使用开发者证书签名，macOS 未公证。安装前请核对 SHA256SUMS.txt。Linux 抓屏依赖与使用说明见 README。' \
+            --notes 'Windows 和 macOS 构建未使用开发者证书签名，macOS 未公证。本 beta 因 GitHub macOS ARM runner 容量限制暂不提供原生 Apple Silicon 包，可通过 Rosetta 2 使用 Intel DMG。安装前请核对 SHA256SUMS.txt。Linux 抓屏依赖与使用说明见 README。' \
             "${files[@]}" SHA256SUMS.txt

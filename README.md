@@ -9,7 +9,7 @@
 | 系统 | x64 | ARM64 |
 | --- | --- | --- |
 | Windows | 便携 ZIP 或安装程序 `setup.exe` | 便携 ZIP |
-| macOS | Intel DMG | Apple Silicon DMG |
+| macOS | Intel DMG | Beta 暂用 Intel DMG（Rosetta 2） |
 | Linux | `.tar.gz` 或 `.deb` | `.tar.gz` 或 `.deb` |
 
 Windows 便携版解压后运行 `AwAScreenshot.exe`；macOS 打开 DMG，将应用拖至「应用程序」；Linux 解压后运行 `./AwAScreenshot`，或用 `sudo apt install ./AwAScreenshot-v版本-linux-架构.deb` 安装后运行 `awa-screenshot`。每次发布附带 `SHA256SUMS.txt`，可使用 `Get-FileHash`、`shasum -a 256` 或 `sha256sum` 核对文件。
@@ -70,7 +70,7 @@ dotnet publish Snap.Desktop -c Release -r linux-x64 -o artifacts/linux-x64
 
 [Desktop NativeAOT](.github/workflows/desktop.yml) 在 `main` 推送、PR、手动触发和 `v*` 标签推送时运行。各系统分别执行回归检查、NativeAOT 编译和打包，产物保留 14 天。构建通过不等同于图形桌面、权限和快捷键实机验证。
 
-维护者发布新版本时，先修改 `Snap.Desktop/Snap.Desktop.csproj` 的 `Version`（格式 `X.Y.Z`；预发布版本使用 `X.Y.Z-beta.N`）并提交到 `main`，确认 CI 成功后，在对应提交上创建并推送同名版本标签（如正式版 `v1.0.0` 或预发布版 `v1.0.0-beta.1`）。只有通过版本校验的标签推送会在六个构建任务全部成功后使用 `GITHUB_TOKEN` 创建 Release（带连字符的版本自动标记为 Pre-release），附上九个包、SHA-256 清单和自动生成的更新记录。无需在仓库中添加个人令牌。
+维护者发布新版本时，先修改 `Snap.Desktop/Snap.Desktop.csproj` 的 `Version`（格式 `X.Y.Z`；预发布版本使用 `X.Y.Z-beta.N`）并提交到 `main`，确认 CI 成功后，在对应提交上创建并推送同名版本标签（如正式版 `v1.0.0` 或预发布版 `v1.0.0-beta.1`）。只有通过版本校验的标签推送会在五个构建任务全部成功后使用 `GITHUB_TOKEN` 创建 Release（带连字符的版本自动标记为 Pre-release），附上八个包、SHA-256 清单和自动生成的更新记录。无需在仓库中添加个人令牌。
 
 ### 源码结构
 
