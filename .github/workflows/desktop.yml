@@ -77,7 +77,7 @@ jobs:
         run: |
           arch=${RID#osx-}
           if [[ $arch == x64 ]]; then arch=x86_64; fi
-          lipo -verify_arch "$arch" artifacts/publish/AwAScreenshot
+          lipo artifacts/publish/AwAScreenshot -verify_arch "$arch"
           hdiutil verify artifacts/packages/*.dmg
       # One raw file per artifact. compression-level: 0 would still add a ZIP wrapper.
       - name: Upload zip directly
