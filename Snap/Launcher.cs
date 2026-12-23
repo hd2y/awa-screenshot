@@ -15,25 +15,121 @@ public sealed partial class Launcher : Component
     GlobalHotKeyRegistration? shortcut;
     bool capturing;
 
+    public Bitmap Logo { get; set; } = null!;
+    public bool ForceShow { get; set; }
+    public bool ForceHide { get; set; }
+    public string VersionName { get; set; } = "";
+    Preferences prefs = new();
+    TrayIcon? tray;
+    bool quitting;
+
+    public void Reveal()
+    {
+        HostWindow?.Host?.Dispatcher?.Post(() =>
+        {
+            if (HostWindow is not { IsClosed: false } home || capturing) return;
+            home.WindowState = WindowState.Normal;
+            home.BringToFront();
+        });
+    }
+
+    GlobalHotKeyRegistration Register(Preferences value) =>
+        Platform.HotKeys.Register(value.Gesture(), Start) ?? throw new InvalidOperationException("快捷键已被占用或系统不支持");
+
     protected override void OnMount()
     {
-        if (!Platform.HotKeys.IsSupported) return;
+        bool error = false;
+        try { prefs = Preferences.Read(); }
+        catch { error = true; status.Value = "设置读取失败，已使用默认值"; }
+        if (Platform.HotKeys.IsSupported)
+        {
+            try { shortcut = Register(prefs); registered.Value = true; }
+            catch
+            {
+                error = true;
+                status.Value = "快捷键不可用，请在设置中更换";
+                if (OperatingSystem.IsWindows() && prefs.Shortcut == "Alt+A")
+                {
+                    var fallback = prefs with { Shortcut = "Ctrl+Shift+F8" };
+                    try
+                    {
+                        shortcut = Register(fallback);
+                        registered.Value = true;
+                        prefs = fallback;
+                        status.Value = "Alt+A 不可用，已临时使用 Ctrl+Shift+F8";
+                    }
+                    catch { /* Both gestures unavailable. Keep the tray capture action. */ }
+                }
+            }
+        }
+        var home = HostWindow!;
+        home.Deactivated += _ =>
+        {
+            recording.Value = false;
+            if (settings.Peek()) { CommitField(true); CommitField(false); }
+        };
+        if (!OperatingSystem.IsWindows() || !Platform.Tray.IsSupported) return;
         try
         {
-            shortcut = Platform.HotKeys.Register(new GlobalHotKeyGesture(PhysicalKey.KeyA,
-                OperatingSystem.IsMacOS() ? KeyModifiers.Meta | KeyModifiers.Control : KeyModifiers.Alt), Start);
-            registered.Value = shortcut != null;
+            tray = Platform.Tray.Create();
+            tray.Icon = Logo;
+            tray.ToolTip = error ? "轻截图 · " + status.Peek() : "轻截图 · 左键截图，右键菜单";
+            tray.Menu = new NativeMenu { Items =
+            {
+                new NativeMenuItem("开始截图", Start),
+                new NativeMenuItem("贴出剪贴板图片", Paste),
+                NativeMenuItem.Separator(),
+                new NativeMenuItem("主界面", () => { LeaveSettings(); Reveal(); }),
+                new NativeMenuItem("设置", OpenSettings),
+                new NativeMenuItem("退出", () => { quitting = true; home.Close(); })
+            }};
+            tray.ClickBehavior = TrayIconClickBehavior.ClickOpensActionRightClickOpensMenu;
+            tray.Clicked += Start;
+            tray.IsVisible = true;
         }
-        catch (InvalidOperationException) { registered.Value = false; }
+        catch { tray?.Dispose(); tray = null; status.Value = "托盘不可用，保留主窗口"; return; }
+        home.ClosingRequested += e =>
+        {
+            if (!quitting && prefs.CloseToTray && e.Reason == WindowCloseReason.UserClosing)
+            {
+                e.Cancel = true;
+                home.Hide();
+            }
+        };
+        home.StateChanged += w => { if (w.WindowState == WindowState.Minimized) w.Hide(); };
+        if (!ForceShow && (ForceHide || prefs.Silent)) home.Host!.Dispatcher!.Post(home.Hide);
     }
-    protected override void OnUnmount() => shortcut?.Dispose();
+
+    protected override void OnUnmount()
+    {
+        tray?.Dispose();
+        shortcut?.Dispose();
+    }
+
+    async void Paste()
+    {
+        if (capturing || HostWindow is not { } home) return;
+        var ui = new UIThread(home.Host!.Dispatcher!);
+        try
+        {
+            var image = await Platform.Clipboard.GetImageAsync();
+            await ui;
+            if (image == null) throw new InvalidOperationException("剪贴板中没有图片");
+            if (home.IsClosed) { image.Dispose(); return; }
+            Editor.ShowPin(image, null, 1);
+            if (tray != null) home.Hide();
+        }
+        catch (Exception ex) { await ui; status.Value = ex.Message; Reveal(); }
+    }
 
     async void Start()
     {
+        if (recording.Peek()) { recording.Value = false; feedback.Value = "快捷键未更改"; return; }
         var home = HostWindow;
         if (capturing || home == null) return;
         var ui = new UIThread(home.Host!.Dispatcher!);
         capturing = true;
+        bool restore = tray == null;
         try
         {
             home.Hide();
@@ -54,22 +150,27 @@ public sealed partial class Launcher : Component
                 ShowInTaskbar = false
             })
             {
-                Content = new Editor { ClipboardFallback = ClipboardFallback, Doc = new Document(image), Finished = message => status.Value = message }
+                Content = new Editor { Config = prefs, Capture = Capture, ClipboardFallback = ClipboardFallback, Doc = new Document(image), Finished = message => status.Value = message }
             };
             overlay.Closed += _ => done.TrySetResult();
             overlay.Show();
             await done.Task;
         }
-        catch (Exception ex) { await ui; status.Value = "截图失败：" + ex.Message; }
+        catch (Exception ex) { await ui; restore = true; status.Value = "截图失败：" + ex.Message; }
         finally
         {
             await ui;
             capturing = false;
-            if (!home.IsClosed) home.BringToFront();
+            if (!home.IsClosed && restore) home.BringToFront();
         }
     }
 
     protected override string GlobalStyleSheet => """
+        .row { display:flex; flex-direction:row; width:100%; align-items:center; gap:8px; }
+        .small { flex:1; height:34px; color:#12684d; background:#edf8f3; border:0; border-radius:7px; font-size:13px; cursor:pointer; }
+        .small:hover { background:#d7f3e6; }
+        .field { width:100%; height:35px; padding:5px 9px; color:#182a26; background:white; border:1px solid #bad3cb; border-radius:6px; font-size:14px; }
+        .config { width:100%; height:100%; background:white; padding:20px 26px; display:flex; flex-direction:column; gap:10px; }
         .home { width:100%; height:100%; background:#ffffff; color:#182a26; display:flex; flex-direction:column; align-items:center; padding:28px 30px 12px; }
         .art { width:100%; height:132px; border-radius:16px; background:#edf9f4; }
         .title { font-weight:700; font-size:24px; margin-top:22px; }
@@ -93,7 +194,7 @@ public sealed partial class Launcher : Component
         OnClick = _ => delay.Value = seconds
     };
 
-    protected override Node Build() => new Div
+    protected override Node Build() => settings.Value ? Settings() : new Div
     {
         Class = "home",
         Children =
@@ -105,7 +206,10 @@ public sealed partial class Launcher : Component
                 new Div { Class = "tabs", Children = [Tab(0), Tab(3), Tab(5)] }] },
             new Button { Class = "start", OnClick = _ => Start(), Children =
                 [new Text("开始截图") { Class = "action" }, registered.Value ?
-                  new Text(OperatingSystem.IsMacOS() ? "⌃ ⌘ A" : "Alt + A") { Class = "key" } : new Text("")] }
+                  new Text(prefs.Shortcut) { Class = "key" } : new Text("")] },
+            new Div { Class = "row", Style = "margin-top:18px;", Children =
+                [Small("剪贴板贴图", Paste), Small("设置", OpenSettings), Small("检查更新", CheckUpdate)] },
+            new Text(update.Value.Length > 0 ? update.Value : $"v{VersionName}  ·  框选后可标注、滚动截图或贴图") { Class = "status" }
         ]
     };
 

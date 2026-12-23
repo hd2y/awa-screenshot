@@ -25,6 +25,8 @@ jobs:
         include:
           - { os: windows-2025, rid: win-x64 }
           - { os: windows-11-arm, rid: win-arm64 }
+          # Cross-compile Apple Silicon on Intel to avoid the ARM runner capacity bottleneck.
+          - { os: macos-26-intel, rid: osx-arm64 }
           - { os: macos-26-intel, rid: osx-x64 }
           - { os: ubuntu-24.04, rid: linux-x64 }
           - { os: ubuntu-24.04-arm, rid: linux-arm64 }
@@ -59,23 +61,84 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path artifacts/packages -Force
-          Compress-Archive -Path artifacts/publish/AwAScreenshot.exe,LICENSE,THIRD-PARTY-NOTICES.txt,README.md,docs `
+          Compress-Archive -Path artifacts/publish/AwAScreenshot.exe,LICENSE,THIRD-PARTY-NOTICES.txt,README.md `
             -DestinationPath "artifacts/packages/AwAScreenshot-v$env:VERSION-$env:RID.zip"
-      - name: Build Windows x64 installer
-        if: matrix.rid == 'win-x64'
+      - name: Build compact Windows installer
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSION" packaging/windows.iss
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          if (!(Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
+            choco install nsis -y --no-progress
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" "/DAppVersion=$env:VERSION" "/DRID=$env:RID" packaging/windows.nsi
+      - name: Check macOS architecture and disk image
+        if: runner.os == 'macOS'
+        run: |
+          arch=${RID#osx-}
+          if [[ $arch == x64 ]]; then arch=x86_64; fi
+          lipo -verify_arch "$arch" artifacts/publish/AwAScreenshot
+          hdiutil verify artifacts/packages/*.dmg
+      # One raw file per artifact. compression-level: 0 would still add a ZIP wrapper.
+      - name: Upload zip directly
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: packages-${{ matrix.rid }}
-          path: artifacts/packages/*
+          path: artifacts/packages/*.zip
+          archive: false
           if-no-files-found: error
-          compression-level: 0
+          retention-days: 14
+      - name: Upload exe directly
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: artifacts/packages/*.exe
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload tar.xz directly
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: artifacts/packages/*.tar.xz
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload deb directly
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: artifacts/packages/*.deb
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload dmg directly
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: artifacts/packages/*.dmg
+          archive: false
+          if-no-files-found: error
           retention-days: 14
 
-  release:
+  verify:
     needs: package
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: AwAScreenshot-*
+          merge-multiple: true
+          skip-decompress: true
+          path: packages
+      - name: Verify the exact downloads and their contents
+        run: python3 packaging/verify.py packages
+
+  release:
+    needs: verify
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -84,22 +147,25 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: packages-*
+          pattern: AwAScreenshot-*
           merge-multiple: true
+          skip-decompress: true
           path: packages
-      - name: Verify packages and publish GitHub Release
+      - name: Publish GitHub Release
         working-directory: packages
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          prefix="AwAScreenshot-$GITHUB_REF_NAME"
-          files=("$prefix"-win-{x64,arm64}.zip "$prefix"-win-x64-setup.exe
-                 "$prefix"-osx-x64.dmg "$prefix"-linux-{x64,arm64}.{tar.gz,deb})
-          for file in "${files[@]}"; do test -s "$file"; done
+          files=(AwAScreenshot-"$GITHUB_REF_NAME"-*)
+          [[ ${#files[@]} -eq 10 ]]
           sha256sum "${files[@]}" > SHA256SUMS.txt
           release_flags=()
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then release_flags+=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             "${release_flags[@]}" --title "轻截图 · AwAScreenshot $GITHUB_REF_NAME" --generate-notes \
-            --notes 'Windows 和 macOS 构建未使用开发者证书签名，macOS 未公证。本 beta 因 GitHub macOS ARM runner 容量限制暂不提供原生 Apple Silicon 包，可通过 Rosetta 2 使用 Intel DMG。安装前请核对 SHA256SUMS.txt。Linux 抓屏依赖与使用说明见 README。' \
+            --notes '支持截图标注、贴图、快捷键录制和即时设置。Windows 另支持托盘驻留、登录启动和滚动截图。
+
+          Windows 请下载对应架构的 setup.exe 或便携 ZIP。旧版 Inno Setup 用户请先退出并卸载旧版，设置和截图会保留。macOS 请下载对应架构的 DMG。Linux 请按 README 安装抓屏依赖。
+
+          Windows 和 macOS 构建未使用开发者证书签名，macOS 未公证。安装前请核对 SHA256SUMS.txt。' \
             "${files[@]}" SHA256SUMS.txt

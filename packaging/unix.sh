@@ -13,9 +13,11 @@ exe=$publish/AwAScreenshot
 
 case "$rid" in
   linux-x64|linux-arm64)
+    "${STRIP:-strip}" --strip-unneeded "$exe"
     arch=${rid#linux-}
     if [[ $arch == x64 ]]; then arch=amd64; fi
-    tar -czf "$out/$name.tar.gz" README.md LICENSE THIRD-PARTY-NOTICES.txt docs -C "$publish" AwAScreenshot
+    tar -cf - README.md LICENSE THIRD-PARTY-NOTICES.txt -C "$publish" AwAScreenshot |
+      xz -9e -T1 > "$out/$name.tar.xz"
     mkdir -p "$stage/DEBIAN" "$stage/usr/share/applications" "$stage/usr/share/doc/awa-screenshot"
     install -Dm755 "$exe" "$stage/usr/bin/awa-screenshot"
     cp LICENSE THIRD-PARTY-NOTICES.txt "$stage/usr/share/doc/awa-screenshot/"
@@ -27,7 +29,7 @@ Maintainer: hd2y <hd2y@outlook.com>
 Section: graphics
 Priority: optional
 Depends: libc6, libx11-6 | libwayland-client0, imagemagick | gnome-screenshot | spectacle | grim
-Recommends: fonts-noto-cjk, wl-clipboard, zenity
+Recommends: curl, fonts-noto-cjk, wl-clipboard, zenity
 Homepage: https://github.com/hd2y/awa-screenshot
 Description: AwAScreenshot desktop capture and annotation tool
 CONTROL
@@ -42,7 +44,7 @@ Terminal=false
 Categories=Graphics;Utility;
 DESKTOP
     chmod 755 "$stage"
-    dpkg-deb --root-owner-group --build "$stage" "$out/$name.deb"
+    dpkg-deb -Zxz -z9 --root-owner-group --build "$stage" "$out/$name.deb"
     ;;
   osx-x64|osx-arm64)
     contents="$stage/AwAScreenshot.app/Contents"
@@ -65,7 +67,7 @@ DESKTOP
 PLIST
     plutil -lint "$contents/Info.plist"
     ln -s /Applications "$stage/Applications"
-    hdiutil create -volname AwAScreenshot -srcfolder "$stage" -format UDZO -ov "$out/$name.dmg"
+    hdiutil create -volname AwAScreenshot -srcfolder "$stage" -format ULMO -ov "$out/$name.dmg"
     ;;
   *) echo "Unsupported RID: $rid" >&2; exit 1 ;;
 esac
