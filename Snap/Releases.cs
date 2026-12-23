@@ -26,14 +26,21 @@ public static class Releases
     }
 
     // Reuse the system HTTPS client on Unix. Disable user curl configuration.
-    static async Task<byte[]> Download()
+    static async Task<byte[]> Download(bool latestPage = false)
     {
         var info = new ProcessStartInfo("/usr/bin/curl")
         {
             UseShellExecute = false, RedirectStandardOutput = true,
             ArgumentList = { "-q", "-fsS", "--max-time", "12", "--max-filesize", "4000000",
-                "-A", "AwAScreenshot", "https://api.github.com/repos/hd2y/awa-screenshot/releases" }
+                "-A", "AwAScreenshot" }
         };
+        if (latestPage)
+        {
+            // Inspect the redirect without following it or downloading the release page.
+            foreach (var arg in new[] { "-I", "-o", "/dev/null", "-w", "%{redirect_url}",
+                "https://github.com/hd2y/awa-screenshot/releases/latest" }) info.ArgumentList.Add(arg);
+        }
+        else info.ArgumentList.Add("https://api.github.com/repos/hd2y/awa-screenshot/releases");
         using var process = Process.Start(info) ?? throw new IOException();
         using var data = new MemoryStream();
         var block = new byte[16384];
@@ -50,7 +57,18 @@ public static class Releases
 
     public static async Task<string?> Latest(string current)
     {
-        var bytes = OperatingSystem.IsWindows() ? await Task.Run(WindowsReleases.Download) : await Download();
+        byte[] bytes;
+        try { bytes = OperatingSystem.IsWindows() ? await Task.Run(WindowsReleases.Download) : await Download(); }
+        catch (IOException) when (!OperatingSystem.IsWindows() && !current.Contains('-'))
+        {
+            // Shared networks often exhaust GitHub's anonymous API quota.
+            const string prefix = "https://github.com/hd2y/awa-screenshot/releases/tag/";
+            var url = System.Text.Encoding.UTF8.GetString(await Download(latestPage: true));
+            if (!url.StartsWith(prefix, StringComparison.Ordinal)) throw;
+            var stable = url[prefix.Length..];
+            if (!Newer(stable, "0.0.0")) throw;
+            return Newer(stable, current) ? stable : null;
+        }
         using var data = JsonDocument.Parse(bytes);
         string? best = null;
         foreach (var item in data.RootElement.EnumerateArray())

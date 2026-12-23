@@ -186,7 +186,12 @@ using var combined = Scrolling.Append(source, next, 41);
 Check(combined.Height == 161 && combined.GetPixel(10, 120) == next.GetPixel(10, 79) &&
     combined.GetPixel(10, 160) == next.GetPixel(10, 119), "seam and final row");
 Check(Scrolling.Offset(next, source) < 0, "reject reverse scroll");
-if (args.Contains("--releases")) Console.WriteLine("Latest release " + await Releases.Latest("0.0.0-beta.0"));
+var releaseIndex = Array.IndexOf(args, "--releases");
+if (releaseIndex >= 0)
+{
+    var current = args.ElementAtOrDefault(releaseIndex + 1) ?? "0.0.0-beta.0";
+    Console.WriteLine($"Update for {current}: {await Releases.Latest(current) ?? "none"}");
+}
 
 Check(DesktopSession.StartHidden(false, true, false, false, false), "explicit tray startup");
 Check(!DesktopSession.StartHidden(true, true, true, true, false), "show overrides tray and silent");
