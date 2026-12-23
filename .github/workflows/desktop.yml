@@ -42,7 +42,7 @@ jobs:
         shell: bash
         run: |
           version=$(dotnet msbuild Snap.Desktop/Snap.Desktop.csproj -getProperty:Version -p:Configuration=Release | tr -d '\r')
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$ ]] || exit 1
           if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
             echo "Expected tag v$version" >&2
             exit 1
@@ -98,7 +98,9 @@ jobs:
                  "$prefix"-osx-{x64,arm64}.dmg "$prefix"-linux-{x64,arm64}.{tar.gz,deb})
           for file in "${files[@]}"; do test -s "$file"; done
           sha256sum "${files[@]}" > SHA256SUMS.txt
+          release_flags=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then release_flags+=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "轻截图 · AwAScreenshot $GITHUB_REF_NAME" --generate-notes \
+            "${release_flags[@]}" --title "轻截图 · AwAScreenshot $GITHUB_REF_NAME" --generate-notes \
             --notes 'Windows 和 macOS 构建未使用开发者证书签名，macOS 未公证。安装前请核对 SHA256SUMS.txt。Linux 抓屏依赖与使用说明见 README。' \
             "${files[@]}" SHA256SUMS.txt

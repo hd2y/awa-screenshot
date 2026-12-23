@@ -21,7 +21,7 @@ case "$rid" in
     cp LICENSE THIRD-PARTY-NOTICES.txt "$stage/usr/share/doc/awa-screenshot/"
     cat > "$stage/DEBIAN/control" <<CONTROL
 Package: awa-screenshot
-Version: $version
+Version: ${version/-/\~}
 Architecture: $arch
 Maintainer: hd2y <hd2y@outlook.com>
 Section: graphics
@@ -58,8 +58,8 @@ DESKTOP
   <key>CFBundleName</key><string>AwAScreenshot</string>
   <key>CFBundleDisplayName</key><string>轻截图</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>$version</string>
-  <key>CFBundleShortVersionString</key><string>$version</string>
+  <key>CFBundleVersion</key><string>${version%%-*}</string>
+  <key>CFBundleShortVersionString</key><string>${version%%-*}</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
