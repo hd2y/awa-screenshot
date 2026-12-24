@@ -1,6 +1,32 @@
 # 轻截图 · AwAScreenshot
 
-基于 AwAUI 0.3.8、.NET 11、C# 15 和 NativeAOT 的桌面截图工具。使用原生窗口和纯 C# `DrawingSurface`，不依赖浏览器。拖动时只重绘画布；标注按原始像素记录，预览和导出共用一套绘制逻辑。
+**AwAUI 24 小时 AI 造物赛参赛作品** · [@hd2y](https://github.com/hd2y) · #AwAUI24H
+
+轻截图是一款用纯 C# 和 [AwAUI](https://github.com/AwAUI/AwAUI) 开发的桌面截图工具，支持 Windows、macOS 和 Linux。框选后可以直接画箭头、改文字、遮挡敏感信息，也可以向下滚动截取长图。按 Enter 复制结果，或点击图钉把截图贴在桌面上，方便边看边操作。
+
+[下载最新版](https://github.com/hd2y/awa-screenshot/releases/latest) · [从源码运行](#从源码运行) · [使用说明](#使用) · [查看构建结果](https://github.com/hd2y/awa-screenshot/actions/workflows/desktop.yml)
+
+## 界面截图
+
+![轻截图编辑器展示如何从主界面进入设置并录制快捷键，保存目录已用马赛克遮挡，底部为标注工具栏](docs/editor.png)
+
+图中的示例用轻截图标注了自己的操作步骤。点击左侧「设置」，再点击右侧「录制快捷键」，按下想用的组合键即可。图中选用的是 Snipaste 的 F1 预设。
+
+[主界面原图](docs/launcher.png) · [设置页原图](docs/settings.png) · [标注示例原图](docs/editor.png)
+
+以上截图由 AwAUI.Headless 渲染 v1.1.0 的实际界面组件。编辑器示例将主界面和设置页并排作为底图，矩形、箭头和马赛克均由应用绘制。
+
+## 从源码运行
+
+安装 [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0)，在图形桌面的终端中运行以下命令。Linux 用户请先按[运行环境](#运行环境)安装抓屏工具。
+
+```sh
+git clone https://github.com/hd2y/awa-screenshot.git
+cd awa-screenshot
+dotnet run --project Snap.Desktop -c Release -- --show
+```
+
+`--show` 会直接打开主窗口。点击「开始截图」，拖动框选一块区域，画一条箭头，按 Enter 后即可粘贴到聊天窗口或图片编辑器中。截图在本地处理。
 
 ## 下载与安装
 
@@ -60,17 +86,37 @@ Windows 便携版解压后运行 `AwAScreenshot.exe`；macOS 打开 DMG，将应
 
 Linux 捕获范围由所用工具决定；多显示器合成画面会等比缩放到一个编辑窗口，并非跨屏覆盖。macOS 和 Linux 的临时抓屏 PNG 读取后自动删除。应用不上传截图。Linux 和 macOS 的更新检查使用系统 `/usr/bin/curl`，Linux 如缺少该命令，请安装 `curl`。
 
+## 技术亮点
+
+- **可编辑标注**。用 AwAUI 的 `DrawingSurface` 绘制选区和工具栏。标注对象按原图像素保存，预览和 PNG 导出共用绘制逻辑。使用画笔时也能直接拖动已有箭头。[编辑器](Snap/Editor.cs) · [标注模型](Snap/Document.cs)
+- **滚动截图**。比较相邻画面的重叠区域，只追加新出现的内容。遇到无法可靠对齐的重复图案会停止拼接。长图可切换适宽视图和全图预览。[拼接逻辑](Snap/Scrolling.cs) · [长图预览](Snap/LongPreview.cs)
+- **桌面集成**。用 C# 组件、响应式状态和 CSS 构建主界面。通过 AwAUI 的窗口、托盘、全局快捷键和剪贴板服务连接桌面环境，贴图使用独立置顶窗口。[主界面](Snap/Launcher.cs) · [贴图](Snap/Pin.cs)
+- **跨平台发布**。使用 NativeAOT 分别构建 Windows、macOS、Linux 的 x64 和 ARM64 版本。CI 检查包内文件、程序架构以及安装包与便携包内的程序是否一致。[构建工作流](.github/workflows/desktop.yml) · [包校验](packaging/verify.py)
+
+## AI 辅助开发与第三方依赖
+
+本项目使用 **OpenAI Codex（GPT）** 辅助需求梳理、界面设计、C# 实现、回归测试和跨平台打包。开发者负责功能取舍、实际试用和验收反馈。
+
+| 依赖或工具 | 用途 |
+| --- | --- |
+| [AwAUI](https://github.com/AwAUI/AwAUI) 0.3.8 | `AwAUI` 提供组件、绘图和文本能力，`AwAUI.Desktop.App` 提供桌面入口与平台后端 |
+| `AwAUI.DevTools` 0.3.8 | 仅在 Debug 构建中启用调试面板 |
+| `AwAUI.Headless` 0.3.8 | 生成本页界面截图，不随应用发布 |
+| [.NET 11](https://github.com/dotnet/runtime) 与 C# 15 | 应用开发、测试和 NativeAOT 编译 |
+| [NSIS 3](https://nsis.sourceforge.io/) | 制作 Windows 安装程序 |
+
+各平台的抓屏、剪贴板和更新检查工具见[运行环境](#运行环境)。依赖许可见 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)。
+
 ## 开发与发布
 
-安装 .NET 11 SDK，在仓库根目录运行：
+在仓库根目录构建并运行回归测试。
 
 ```sh
-dotnet build
-dotnet run --project Snap.Desktop -c Release
+dotnet build Snap.slnx -c Release
 dotnet run --project Snap.Tests -c Release
 ```
 
-图形驱动有兼容性问题时可追加 `-- --software`。测试程序使用内存位图，验证反向框选、边界、调整尺寸、撤销、指针取消和 PNG 像素，不需要显示服务器。
+图形驱动有兼容性问题时可追加 `-- --software`。v1.1.0 的[测试程序](Snap.Tests/Program.cs)包含 85 项检查，覆盖框选、标注、PNG 像素、设置回退、快捷键、滚动拼接和长图预览，不需要显示服务器。
 
 NativeAOT 需在目标系统发布。Windows 需要 Visual Studio C++ 桌面开发工具及 Windows SDK，macOS 需要 Xcode 命令行工具，Ubuntu 需要 `clang zlib1g-dev`。按本机选择一条：
 
